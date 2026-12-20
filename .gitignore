@@ -5,3 +5,5 @@ data/
 .DS_Store
 src/__pycache__
 test/__pycache__
+.venv/
+__pycache__/

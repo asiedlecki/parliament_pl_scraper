@@ -1,5 +1,31 @@
 # Parliament PL Scraper
-Parliament PL scraper is a Python app for scraping results of votings of Polish parliament.
+Parliament PL scraper is a Python app for collecting results of votings of Polish parliament (Sejm).
+
+Data comes from the official Sejm open-data API: https://api.sejm.gov.pl (e.g. `https://api.sejm.gov.pl/sejm/term9/votings`).
+The HTML pages on www.sejm.gov.pl are protected against automated clients (bot check / CAPTCHA), so they are no longer scraped.
+
+## Record format
+`batch_dump_parliament_votings` returns one record (dict) per MP per voting, with the API's field names:
+
+| field | meaning |
+|---|---|
+| `term`, `sitting`, `sittingDay`, `votingNumber` | which voting (term of office, sitting, day of the sitting, number within the sitting) |
+| `day` | voting day, `YYYY-MM-DD` (the only field not taken directly from the API) |
+| `date` | date and time of the voting, e.g. `2019-11-12T15:26:06` |
+| `title`, `topic`, `description` | what was voted on |
+| `kind` | kind of voting, always `ELECTRONIC` (see below) |
+| `MP` | MP's id in the API |
+| `firstName`, `secondName`, `lastName` | MP's names |
+| `club` | MP's club at the time of the voting, e.g. `PiS`, `KO` |
+| `vote` | `YES`, `NO`, `ABSTAIN` or `ABSENT` |
+| `inserted_dt` | when the record was created |
+
+## Skipped votings
+Only `ELECTRONIC` votings are collected; other kinds are skipped and a `skipped <sitting>/<number> kind=...` line is printed:
+- `ON_LIST` - voting on a list, e.g. electing members of a body from several candidates. Each MP votes yes/no
+  separately for every candidate, so there is no single vote per MP to store. These votings are rare.
+- `TRADITIONAL` - non-electronic (e.g. paper) votings; the API has no per-MP votes for them, only totals
+  (e.g. all votings on 2020-03-26).
 
 # Usage examples
 (when ran in main repo directory)
@@ -13,10 +39,10 @@ Parliament PL scraper is a Python app for scraping results of votings of Polish 
     ```bash
     $ cd parliament_pl_scraper
     ```
-- execute following to install all dependencies
+- install dependencies with [Poetry](https://python-poetry.org/) (requires Python 3.14+);
+  `--with notebook` also installs Jupyter
     ```bash
-    $ pipenv install
-    $ pipenv shell
+    $ poetry install --with notebook
     ```
 - run docker containers with MongoDB and Mongo Express in terminal.
   ```bash
@@ -26,7 +52,7 @@ Parliament PL scraper is a Python app for scraping results of votings of Polish 
 ## 2. Run Jupyter notebook within environment
 
 ```bash
-$ pipenv run jupyter notebook
+$ poetry run jupyter notebook
 ```
 
 ## 3. Run scraper
@@ -62,15 +88,15 @@ scraped_data = dp.batch_dump_parliament_votings(term=9)
 # set up Mongo client
 client = dp.MyMongoClient()
 client.set_votes_collection()
-client.db.coll.insert_many(documents=scraped_data, ordered=False)
+client.coll.insert_many(documents=scraped_data, ordered=False)
 ```
 #### Check what has been inserted.
 ```python
 # number of records (documents)
-client.db.coll.estimated_document_count()
+client.coll.estimated_document_count()
 
 # what days are inserted
-client.db.coll.find({}, {'date': 1}).distinct('date')
+client.coll.distinct('day')
 ```
 
 ## 5. Close environment
@@ -78,13 +104,9 @@ client.db.coll.find({}, {'date': 1}).distinct('date')
   ```bash
   $ docker-compose -f scraper_prod.yaml down 
   ```
-- exit pipenv environment
-  ```bash
-  $ exit
-  ```
 # Running unit tests
 
 ```bash
-$ pipenv shell
-$ python -m test.tests
+$ poetry run python -m test.tests
 ```
+Tests that call the live API are skipped when api.sejm.gov.pl cannot be reached.

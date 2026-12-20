@@ -1,158 +1,189 @@
 import unittest
-from urllib.request import urlopen, http
 from datetime import datetime
-import re
-import random
 
-from bs4 import BeautifulSoup
+import requests
 
-from src.dataproc import batch_dump_parliament_votings
+from src.dataproc import batch_dump_parliament_votings, build_records
 import src.scraper as sc
 
-
-class TestMainVotingPage(unittest.TestCase):
-    bs_main_voting_page = None
-    def setUpClass():
-        url = 'http://www.sejm.gov.pl/Sejm9.nsf/agent.xsp?symbol=posglos&NrKadencji=9'
-        TestMainVotingPage.bs_main_voting_page = BeautifulSoup(urlopen(url), 'html.parser')
-
-    def test_web_title_text(self):
-        pageTitle = TestMainVotingPage.bs_main_voting_page.find('h1').get_text()
-        self.assertEqual('Głosowania na posiedzeniach Sejmu', pageTitle);
-
-    def test_web_list_of_voting_days(self):
-        table_of_voting_days = (TestMainVotingPage.bs_main_voting_page
-                                .find('div', {'id': 'view:_id1:_id2:facetMain:agentHTML'})
-                                .tbody.find_all('tr'))
-        self.assertIsNotNone(table_of_voting_days, "There is no table on main page")
-        self.assertTrue(len(table_of_voting_days) > 0, "There is no data in the table")
-
-    def test_scrap_main_voting_page(self):
-        term = 9
-        main_voting_page = sc.MainVotingPage(term=term, suffix_uri='agent.xsp?symbol=posglos&NrKadencji={0}'.format(term))
-        main_voting_page.get_dict_of_days()
-        self.assertIsInstance(main_voting_page.days_dict, dict)
-        # get latest date
-        latest_date = sorted(list(main_voting_page.days_dict.keys()))[-1]
-        self.assertIsInstance(main_voting_page.days_dict[latest_date], dict)
-        self.assertEqual(set(main_voting_page.days_dict[latest_date].keys()), {'session', 'link', 'votings'})
+API_BASE = 'https://api.sejm.gov.pl/sejm'
 
 
-class TestDayVotingPage(unittest.TestCase):
-    bs_day_voting_page = None
-    def setUpClass():
-        term=9
-        main_url = 'http://www.sejm.gov.pl/Sejm9.nsf/'
-        # for testing scraper
-        TestDayVotingPage.main_voting_page = sc.MainVotingPage(term=term, suffix_uri='agent.xsp?symbol=posglos&NrKadencji={0}'.format(term))
-        TestDayVotingPage.main_voting_page.get_dict_of_days()
-        latest_date = sorted(list(TestDayVotingPage.main_voting_page.days_dict.keys()))[-1]
-        TestDayVotingPage.latest_data = TestDayVotingPage.main_voting_page.days_dict[latest_date]
-        TestDayVotingPage.day_voting_page = sc.DayVotingPage(term=term, suffix_uri=TestDayVotingPage.latest_data['link'], date=latest_date)
-        TestDayVotingPage.day_voting_page.get_dict_of_votes()
-        # for testing structure of website
-        TestDayVotingPage.bs_day_voting_page = BeautifulSoup(urlopen(main_url+TestDayVotingPage.latest_data['link']), 'html.parser')
+# --- offline fixtures (shapes copied from real api.sejm.gov.pl responses) ---
 
-    def test_title_text(self):
-        pageTitle = TestDayVotingPage.bs_day_voting_page.find('h1').get_text()
-        self.assertEqual('Głosowania w dniu', pageTitle[:17]);
-
-    def test_list_of_voting_days(self):
-        table_of_voting_days = (TestDayVotingPage.bs_day_voting_page
-                                .find('div', {'id': 'view:_id1:_id2:facetMain:agentHTML'})
-                                .tbody.find_all('tr'))
-        self.assertIsNotNone(table_of_voting_days, "There is no table on main page")
-        self.assertTrue(len(table_of_voting_days) > 0, "There is no data in the table")
-
-    def test_scrap_day_voting_page(self):
-        # self.votes[time] = {'voting_nr': voting_nr, 'subject': subject, 'routine': routine, 'link': link}
-        self.assertIsInstance(TestDayVotingPage.day_voting_page.votes, dict)
-        latest_time = sorted(list(TestDayVotingPage.day_voting_page.votes.keys()))[-1]
-        self.assertIsInstance(TestDayVotingPage.day_voting_page.votes[latest_time], dict)
-        self.assertEqual(set(TestDayVotingPage.day_voting_page.votes[latest_time].keys()), {'voting_nr', 'subject', 'routine', 'link'})
+def _voting(sitting, number, date, kind='ELECTRONIC', votes=None):
+    voting = {'term': 9, 'sitting': sitting, 'sittingDay': 1, 'votingNumber': number,
+              'date': date, 'title': 'Pkt 1. porz. dzien. Test', 'topic': 'topic {0}'.format(number),
+              'description': 'description', 'kind': kind, 'yes': 1, 'no': 1, 'abstain': 0}
+    if votes is not None:
+        voting['votes'] = votes
+    return voting
 
 
-class TestVotingPage(unittest.TestCase):
-    bs_voting_page = None
-    def setUpClass():
-        # for testing structure of website
-        term = 9
-        url = 'http://www.sejm.gov.pl/Sejm9.nsf/agent.xsp?symbol=glosowania&NrKadencji=9&NrPosiedzenia=17&NrGlosowania=1'
-        TestVotingPage.bs_voting_page = BeautifulSoup(urlopen(url), 'html.parser')
-        # for testing scraper
-        TestDayVotingPage.main_voting_page = sc.MainVotingPage(term=term, suffix_uri='agent.xsp?symbol=posglos&NrKadencji=9')
-        TestDayVotingPage.main_voting_page.get_dict_of_days()
-        latest_date = sorted(list(TestDayVotingPage.main_voting_page.days_dict.keys()))[-1]
-        TestDayVotingPage.latest_data = TestDayVotingPage.main_voting_page.days_dict[latest_date]
-        TestDayVotingPage.day_voting_page = sc.DayVotingPage(term=term,
-                                                             suffix_uri=TestDayVotingPage.latest_data['link'],
-                                                             date=latest_date)
-        TestDayVotingPage.day_voting_page.get_dict_of_votes()
+MP_VOTES = [
+    {'MP': 1, 'club': 'PiS', 'firstName': 'Andrzej', 'secondName': 'Mieczysław',
+     'lastName': 'Adamczyk', 'vote': 'YES'},
+    {'MP': 2, 'club': 'SLD', 'firstName': 'Rafał', 'secondName': 'Jan',
+     'lastName': 'Adamczyk', 'vote': 'NO'},
+]
 
-    def test_title_text(self):
-        pageTitle = TestVotingPage.bs_voting_page.find('h1').get_text()
-        self.assertEqual('Głosowanie nr', pageTitle[:13]);
-
-    def test_links_to_clubs_exist(self):
-        club_link_regex = '^agent.xsp\?symbol=klubglos'
-        clubs_list = [(a.get_text(), a.attrs['href']) for a in TestVotingPage.bs_voting_page.find_all('a')
-                      if re.search(club_link_regex, a.attrs['href'])]
-        self.assertTrue(len(clubs_list) > 0, "There is no link to club votes")
+FIXTURES = {
+    'votings': [
+        {'date': '2019-11-12', 'proceeding': 1, 'votingsNum': 3},
+        {'date': '2019-11-13', 'proceeding': 1, 'votingsNum': 1},
+        {'date': '2019-11-19', 'proceeding': 2, 'votingsNum': 50},
+    ],
+    'votings/1': [
+        _voting(1, 1, '2019-11-12T15:26:06'),
+        _voting(1, 2, '2019-11-12T16:00:00', kind='ON_LIST'),
+        _voting(1, 3, '2019-11-12T17:00:00', kind='TRADITIONAL'),
+        _voting(1, 4, '2019-11-13T10:00:00'),
+    ],
+    'votings/2': [_voting(2, 1, '2019-11-19T10:00:00')],
+    'votings/1/1': _voting(1, 1, '2019-11-12T15:26:06', votes=MP_VOTES),
+    'votings/1/4': _voting(1, 4, '2019-11-13T10:00:00', votes=MP_VOTES),
+    'votings/2/1': _voting(2, 1, '2019-11-19T10:00:00', votes=MP_VOTES),
+}
 
 
-class TestClubVotesPage(unittest.TestCase):
-    bs_club_page = None
-    def setUpClass():
-        url = 'http://www.sejm.gov.pl/Sejm9.nsf/agent.xsp?symbol=klubglos&IdGlosowania=53923&KodKlubu=Konfederacja'
-        TestClubVotesPage.bs_club_page = BeautifulSoup(urlopen(url), 'html.parser')
+class FakeResponse:
+    def __init__(self, url, payload):
+        self.url = url
+        self.payload = payload
 
-    def test_title_text(self):
-        pageTitle = (TestClubVotesPage.bs_club_page
-                     .find('div', {'id': 'view:_id1:_id2:facetMain:agentHTML'})
-                     .find('h1').get_text())
-        self.assertEqual('Wyniki imienne posłów', pageTitle[:21]);
+    def raise_for_status(self):
+        if self.payload is None:
+            response = requests.Response()
+            response.status_code = 404
+            response.url = self.url
+            raise requests.HTTPError('404 for {0}'.format(self.url), response=response)
 
-    def test_get_proper_votes(self):
-        cols_with_name = [1, 4]
+    def json(self):
+        return self.payload
 
-        person_vote = {}
-        for td in [tr.findAll('td') for tr in TestClubVotesPage.bs_club_page.find('tbody').findAll('tr')]:
-            for col in cols_with_name:
-                try:
-                    person_vote[td[col].string] = td[col + 1].string
-                except IndexError:
-                    pass
 
-        self.assertTrue(len(set(person_vote.keys())) >= 3, "Less than 3 persons within the club")
-        self.assertEqual({'Wstrzymał się', 'Nieobecny', 'Przeciw', 'Za'}, set(person_vote.values()))
+class FakeSession:
+    """Serves FIXTURES for term 9 and records every requested path."""
 
-class TestVotingsBatchDump(unittest.TestCase):
-    def setUpClass():
-        TestVotingsBatchDump.output = batch_dump_parliament_votings(term=9, dates=['2019-11-12'])
-        TestVotingsBatchDump.votes_values = set(dict_['vote'] for dict_ in TestVotingsBatchDump.output)
+    def __init__(self):
+        self.requested = []
 
-    def test_data_types(self):
-        self.assertIsInstance(TestVotingsBatchDump.output, list)
-        self.assertIsInstance(TestVotingsBatchDump.output[-1], dict)
+    def get(self, url, timeout=None):
+        path = url[len('{0}/term9/'.format(API_BASE)):]
+        self.requested.append(path)
+        return FakeResponse(url, FIXTURES.get(path))
 
-    def test_number_of_fields(self):
-        self.assertTrue(len(TestVotingsBatchDump.output[-1]) == 11)
 
-    def test_key_data(self):
-        self.assertEqual(TestVotingsBatchDump.votes_values, {'Za', 'Przeciw', 'Wstrzymał się', 'Nieobecny'}) # votes
-        self.assertTrue(min((len(value.split(' ')) for value
-                             in TestVotingsBatchDump.gather_field_values(self, field_name='person'))) == 2) # names
-        self.assertEqual({type(int(value)) for value
-                               in TestVotingsBatchDump.gather_field_values(self, field_name='session')}, {int})  # sessions
-        self.assertTrue(min({int(value) for value
-                             in TestVotingsBatchDump.gather_field_values(self, field_name='votings')}) >= 1)  # votings
-        self.assertTrue(min({len(value) for value
-                        in TestVotingsBatchDump.gather_field_values(self, field_name='club')}) == 2)  # club names min
-        self.assertIsInstance([datetime.strptime(dt, '%Y-%m-%d') for dt
-                               in TestVotingsBatchDump.gather_field_values(self, field_name='date')][0], datetime) # date
+def fake_client():
+    return sc.SejmApiClient(term=9, session=FakeSession())
+
+
+class TestSejmApiClient(unittest.TestCase):
+
+    def test_get_voting_days(self):
+        days = fake_client().get_voting_days()
+        self.assertEqual(days['2019-11-12'], {'sitting': 1, 'votings': 3})
+        self.assertEqual(set(days), {'2019-11-12', '2019-11-13', '2019-11-19'})
+
+    def test_get_votings_filtered_by_date(self):
+        client = fake_client()
+        self.assertEqual(len(client.get_votings(1)), 4)
+        self.assertEqual([v['votingNumber'] for v in client.get_votings(1, date='2019-11-13')], [4])
+
+    def test_get_voting_has_votes(self):
+        voting = fake_client().get_voting(1, 1)
+        self.assertEqual(len(voting['votes']), 2)
+
+    def test_http_error_is_raised(self):
+        with self.assertRaises(requests.HTTPError):
+            fake_client().get_voting(99, 1)
+
+
+class TestBuildRecords(unittest.TestCase):
+
+    def test_record_fields_and_values(self):
+        records = build_records(FIXTURES['votings/1/1'], '2019-11-12')
+        self.assertEqual(len(records), 2)
+        self.assertEqual(set(records[0]), {
+            'term', 'sitting', 'sittingDay', 'votingNumber', 'day', 'date', 'title', 'topic',
+            'description', 'kind', 'MP', 'firstName', 'secondName', 'lastName', 'club', 'vote',
+            'inserted_dt'})
+        self.assertEqual(records[0]['day'], '2019-11-12')
+        self.assertEqual(records[0]['date'], '2019-11-12T15:26:06')
+        self.assertEqual(records[0]['lastName'], 'Adamczyk')
+        self.assertEqual(records[1]['vote'], 'NO')
+        self.assertEqual(records[1]['club'], 'SLD')
+
+    def test_voting_without_votes(self):
+        self.assertEqual(build_records(_voting(8, 1, '2020-03-26T17:11:00', kind='TRADITIONAL'),
+                                       '2020-03-26'), [])
+
+
+class TestBatchDumpOffline(unittest.TestCase):
+
+    def dump(self, **kwargs):
+        client = fake_client()
+        return batch_dump_parliament_votings(term=9, api_client=client, **kwargs), client.session.requested
+
+    def test_only_electronic_votings_are_dumped(self):
+        records, requested = self.dump(dates=['2019-11-12'])
+        self.assertEqual({r['votingNumber'] for r in records}, {1})
+        self.assertNotIn('votings/1/2', requested)  # ON_LIST
+        self.assertNotIn('votings/1/3', requested)  # TRADITIONAL
+
+    def test_all_dates_when_none_given(self):
+        records, _ = self.dump()
+        self.assertEqual({r['day'] for r in records}, {'2019-11-12', '2019-11-13', '2019-11-19'})
+        self.assertEqual(len(records), 6)
+
+    def test_dates_to_ignore(self):
+        records, _ = self.dump(dates_to_ignore=['2019-11-12', '2019-11-19'])
+        self.assertEqual({r['day'] for r in records}, {'2019-11-13'})
+
+    def test_votings_threshold(self):
+        records, requested = self.dump(votings_threshold=10)
+        self.assertEqual({r['day'] for r in records}, {'2019-11-12', '2019-11-13'})
+        self.assertNotIn('votings/2', requested)
+
+
+def api_reachable() -> bool:
+    try:
+        requests.get('{0}/term9/votings'.format(API_BASE), timeout=10).raise_for_status()
+        return True
+    except requests.RequestException:
+        return False
+
+
+@unittest.skipUnless(api_reachable(), 'api.sejm.gov.pl is not reachable')
+class TestVotingsBatchDumpLive(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.output = batch_dump_parliament_votings(term=9, dates=['2019-11-12'])
 
     def gather_field_values(self, field_name):
-        return set(dict_[field_name] for dict_ in TestVotingsBatchDump.output)
+        return set(record[field_name] for record in self.output)
+
+    def test_data_types(self):
+        self.assertIsInstance(self.output, list)
+        self.assertIsInstance(self.output[-1], dict)
+
+    def test_votings_and_mps(self):
+        self.assertEqual(self.gather_field_values('votingNumber'), set(range(1, 8)))
+        self.assertEqual(len(self.output), 7 * 460)
+
+    def test_key_data(self):
+        self.assertTrue(self.gather_field_values('vote') <= {'YES', 'NO', 'ABSTAIN', 'ABSENT'})
+        self.assertEqual(self.gather_field_values('day'), {'2019-11-12'})
+        self.assertEqual(self.gather_field_values('sitting'), {1})
+        self.assertEqual(self.gather_field_values('kind'), {'ELECTRONIC'})
+        self.assertTrue(all(record['lastName'] and record['firstName'] for record in self.output))
+        for dt in self.gather_field_values('date'):
+            self.assertEqual(datetime.strptime(dt, '%Y-%m-%dT%H:%M:%S').strftime('%Y-%m-%d'), '2019-11-12')
+
+    def test_skips_traditional_votings(self):
+        output = batch_dump_parliament_votings(term=9, dates=['2020-03-26'])
+        self.assertEqual(output, [])
 
 
 if __name__ == '__main__':

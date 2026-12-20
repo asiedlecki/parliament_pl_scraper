@@ -1,0 +1,20 @@
+[project]
+name = "parliament-pl-scraper"
+version = "0.1.0"
+description = "Collects results of votings of the Polish parliament (Sejm) from the Sejm open-data API."
+readme = "readme.md"
+requires-python = ">=3.14"
+dependencies = [
+    "requests>=2.32",
+    "pymongo>=4.10",
+]
+
+[tool.poetry]
+package-mode = false
+
+[tool.poetry.group.notebook.dependencies]
+jupyter = "*"
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
