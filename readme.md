@@ -5,7 +5,7 @@ Data comes from the official Sejm open-data API: https://api.sejm.gov.pl (e.g. `
 The HTML pages on www.sejm.gov.pl are protected against automated clients (bot check / CAPTCHA), so they are no longer scraped.
 
 ## Record format
-`batch_dump_parliament_votings` returns one record (dict) per MP per voting, with the API's field names:
+`batch_dump_parliament_votings` returns one record (dict) per member of parliament (MP) per voting, with the API's field names:
 
 | field | meaning |
 |---|---|
@@ -105,8 +105,24 @@ client.coll.distinct('day')
   $ docker-compose -f scraper_prod.yaml down 
   ```
 # Running unit tests
+Tests use [pytest](https://docs.pytest.org/). It is in Poetry's `dev` group, which a plain `poetry install`
+installs (`poetry install --with notebook` installs it too, plus Jupyter).
 
 ```bash
-$ poetry run python -m test.tests
+$ poetry install
 ```
-Tests that call the live API are skipped when api.sejm.gov.pl cannot be reached.
+Run all tests (from the main repo directory):
+```bash
+$ poetry run pytest
+```
+Show every test by name:
+```bash
+$ poetry run pytest -v
+```
+Run one test class, or one test:
+```bash
+$ poetry run pytest test/test_votings.py::TestBuildRecords
+$ poetry run pytest test/test_votings.py::TestBuildRecords::test_record_fields_and_values
+```
+Tests that call the live API (`TestVotingsBatchDumpLive`) are skipped when api.sejm.gov.pl cannot be reached;
+`poetry run pytest -rs` shows the skip reason.
